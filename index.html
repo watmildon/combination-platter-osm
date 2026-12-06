@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Combination Platter — what goes with this OSM tag?</title>
+  <meta name="description" content="See which OpenStreetMap keys and tags are commonly used together with a given key or tag. Uses taginfo, with QLever as a fallback for rare tags.">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <h1>Combination Platter</h1>
+    <p class="tagline">What do mappers usually tag alongside a given OSM key or tag?</p>
+  </header>
+
+  <main>
+    <form id="search" class="search" autocomplete="off">
+      <label class="search-main">
+        <span class="label">Key or tag</span>
+        <input id="q" name="q" type="search" placeholder="mimics=chimney" spellcheck="false" autocapitalize="off" required>
+      </label>
+      <label>
+        <span class="label">Elements</span>
+        <select id="type" name="type">
+          <option value="all">All</option>
+          <option value="nodes">Nodes</option>
+          <option value="ways">Ways</option>
+          <option value="relations">Relations</option>
+        </select>
+      </label>
+      <label>
+        <span class="label">Source</span>
+        <select id="source" name="source">
+          <option value="auto">Auto (taginfo, then QLever)</option>
+          <option value="taginfo">taginfo only</option>
+          <option value="qlever">QLever only</option>
+        </select>
+      </label>
+      <button type="submit">Look up</button>
+    </form>
+
+    <p class="examples">Try:
+      <a href="?q=mascot">mascot</a>
+      <a href="?q=mimics%3Dchimney">mimics=chimney</a>
+      <a href="?q=man_made%3Dchimney">man_made=chimney</a>
+      <a href="?q=amenity%3Dbench">amenity=bench</a>
+    </p>
+
+    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+    <section id="results" hidden>
+      <div id="summary" class="summary"></div>
+
+      <div class="controls">
+        <fieldset class="segmented" id="show">
+          <legend class="visually-hidden">Show</legend>
+          <label><input type="radio" name="show" value="both" checked><span>Keys &amp; tags</span></label>
+          <label><input type="radio" name="show" value="keys"><span>Keys</span></label>
+          <label><input type="radio" name="show" value="tags"><span>Tags</span></label>
+        </fieldset>
+        <input id="filter" type="search" placeholder="Filter results…" aria-label="Filter results" spellcheck="false" autocapitalize="off">
+        <span id="row-count" class="muted"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table id="table">
+          <thead>
+            <tr>
+              <th data-sort="key" scope="col">Key</th>
+              <th data-sort="value" scope="col">Value</th>
+              <th data-sort="count" scope="col" class="num">Count</th>
+              <th data-sort="ofInput" scope="col" class="num" title="Share of objects with your input that also have this key/tag">% of input</th>
+              <th data-sort="ofOther" scope="col" class="num" title="Share of all objects with this key/tag that also have your input (taginfo only)">% of other</th>
+              <th scope="col"><span class="visually-hidden">Links</span></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <details id="sparql" class="sparql" hidden>
+        <summary>SPARQL used</summary>
+        <div id="sparql-body"></div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    Data from <a href="https://taginfo.openstreetmap.org/">taginfo</a> and
+    <a href="https://qlever.dev/osm-planet">QLever</a>.
+    Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+  </footer>
+</body>
+</html>

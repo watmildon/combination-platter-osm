@@ -1,0 +1,28 @@
+# LLM / assistant files — managed outside the repo
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.claude/
+.cursor/
+.cursorrules
+.aider*
+.copilot/
+
+# Private endpoints / keys
+.overpass-url
+.overpass-secondary-url
+.opencage-key
+.mapillary-token
+.env
+.env.*
+
+# Node / tooling
+node_modules/
+coverage/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,11 @@
+{
+  "name": "combination-platter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Find which OSM tags are commonly combined with a given key or tag, using taginfo with a QLever fallback.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "serve": "python -m http.server 8000"
+  }
+}
