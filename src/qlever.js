@@ -1,9 +1,13 @@
 import { fetchJson, SourceError } from './http.js';
+import { asTerms } from './parse.js';
 
 export const QLEVER_API = 'https://qlever.dev/api/osm-planet';
 export const QLEVER_UI = 'https://qlever.dev/osm-planet/';
 export const KEY_IRI_BASE = 'https://www.openstreetmap.org/wiki/Key:';
 export const TAG_ROW_LIMIT = 1000;
+// "% of other" needs one global count per tag row, so tag rows are counted in
+// batches of this size (most common first), with "load more" for the rest.
+export const OTHER_TAG_LIMIT = 100;
 
 const TYPE_IRI = {
   nodes: 'https://www.openstreetmap.org/node',
@@ -28,9 +32,10 @@ export function sparqlString(value) {
   return `"${escaped}"`;
 }
 
-// Graph patterns that select the elements carrying the user's input.
-function inputPattern({ key, value }, filter) {
-  const lines = [`  ?element ${keyIri(key)} ${value === null ? '?inputValue' : sparqlString(value)} .`];
+// Graph patterns that select the elements carrying every one of the user's terms.
+function inputPattern(terms, filter) {
+  const lines = terms.map(({ key, value }, i) =>
+    `  ?element ${keyIri(key)} ${value === null ? `?inputValue${i || ''}` : sparqlString(value)} .`);
   if (TYPE_IRI[filter]) lines.push(`  ?element a <${TYPE_IRI[filter]}> .`);
   return lines.join('\n');
 }
@@ -39,7 +44,7 @@ const OTHER_TAGS = `  ?element ?key ?value .
   FILTER(STRSTARTS(STR(?key), "${KEY_IRI_BASE}"))`;
 
 export function buildQueries(input, filter = 'all') {
-  const where = inputPattern(input, filter);
+  const where = inputPattern(asTerms(input), filter);
   return {
     total: `SELECT (COUNT(DISTINCT ?element) AS ?total) WHERE {
 ${where}
@@ -59,6 +64,42 @@ GROUP BY ?key ?value
 ORDER BY DESC(?count)
 LIMIT ${TAG_ROW_LIMIT}`,
   };
+}
+
+// Queries for the planet-wide count of each key and tag in the results, which
+// "% of other" divides by. Only built for the 'all' element filter: joining
+// on element type makes these slow for big keys like building or name.
+export function buildOtherQueries(rows, filter = 'all') {
+  if (filter !== 'all') return null;
+  const keys = [...new Set(rows.map((r) => r.key))];
+  const tagRows = tagRowsByCount(rows).slice(0, OTHER_TAG_LIMIT);
+  return { keys: keyTotalsQuery(keys), tags: tagTotalsQuery(tagRows), tagRows };
+}
+
+// Tag (key=value) rows, most common first: the order "% of other" counts them in.
+export function tagRowsByCount(rows) {
+  return rows.filter((r) => r.value !== null).sort((a, b) => b.count - a.count);
+}
+
+// A stable id for a row, for matching counts back to rows.
+export function rowId(r) {
+  return r.value === null ? r.key : `${r.key}\u0000${r.value}`;
+}
+
+export function keyTotalsQuery(keys) {
+  return keys.length ? `SELECT ?key (COUNT(?element) AS ?count) WHERE {
+  VALUES ?key { ${keys.map(keyIri).join(' ')} }
+  ?element ?key ?value .
+}
+GROUP BY ?key` : null;
+}
+
+// A UNION of one tiny count per tag. A VALUES (?key ?value) join looks
+// neater, but QLever's planner turns it into a full scan.
+export function tagTotalsQuery(tagRows) {
+  return tagRows.length ? `SELECT ?i ?count WHERE {
+${tagRows.map((r, i) => `  { SELECT (${i} AS ?i) (COUNT(?element) AS ?count) WHERE { ?element ${keyIri(r.key)} ${sparqlString(r.value)} } }`).join('\n  UNION\n')}
+}` : null;
 }
 
 export function qleverUiUrl(query, { exec = true } = {}) {
@@ -89,43 +130,84 @@ export function parseTotal(json) {
   return b ? Number(b.total.value) : 0;
 }
 
-// QLever bindings -> our common row shape. Rows for the input key are dropped
-// (every element has it, so it tells the user nothing).
+// QLever bindings -> our common row shape.
+// Rows that every result has are dropped: the key row for each input key, and
+// the tag row for each input tag. For a key-only term (like "mascot") the
+// key=value rows stay, flagged inputKey, because they show how that key's
+// values break down.
 export function parseRows(json, input, total) {
+  const terms = asTerms(input);
+  const inputKeys = new Set(terms.map((t) => t.key));
+  const fixedKeys = new Set(terms.filter((t) => t.value !== null).map((t) => t.key));
   const rows = [];
   for (const b of bindingRows(json)) {
     const key = keyFromIri(b.key.value);
-    if (key === null || key === input.key) continue;
+    if (key === null) continue;
+    const value = b.value ? b.value.value : null;
+    if (value === null ? inputKeys.has(key) : fixedKeys.has(key)) continue;
     const count = Number(b.count.value);
-    rows.push({
-      key,
-      value: b.value ? b.value.value : null,
-      count,
-      ofInput: total ? count / total : null,
-      ofOther: null, // would need a global count per key; not worth the query cost
-    });
+    const row = { key, value, count, ofInput: total ? count / total : null, ofOther: null };
+    if (inputKeys.has(key)) row.inputKey = true;
+    rows.push(row);
   }
   return rows;
 }
 
-async function runQuery(query, { fetchFn, signal }) {
-  return fetchJson('QLever', QLEVER_API, {
-    fetchFn,
-    signal,
-    timeoutMs: 90000,
-    init: {
-      method: 'POST',
-      headers: {
-        Accept: 'application/sparql-results+json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({ query }).toString(),
-    },
+// Fill in ofOther from the planet-wide counts. Rows without a count keep null.
+export function applyOtherCounts(rows, other, keysJson, tagsJson) {
+  const keyTotals = new Map();
+  if (keysJson) {
+    for (const b of bindingRows(keysJson)) keyTotals.set(keyFromIri(b.key.value), Number(b.count.value));
+  }
+  const tagTotals = new Map();
+  if (tagsJson) {
+    for (const b of bindingRows(tagsJson)) {
+      const r = other.tagRows[Number(b.i.value)];
+      if (r) tagTotals.set(r, Number(b.count.value));
+    }
+  }
+  return rows.map((r) => {
+    const global = r.value === null ? keyTotals.get(r.key) : tagTotals.get(r);
+    return global ? { ...r, ofOther: r.count / global } : r;
   });
 }
 
+// How long QLever may work on one request, in seconds. It's sent as QLever's
+// `timeout` parameter: when the page stops waiting (a new search, or giving
+// up), closing the connection doesn't stop QLever, so this is what makes an
+// abandoned query stop. qlever.dev accepts up to 300s.
+export const QLEVER_TIMEOUT_S = { results: 90, other: 60 };
+// Wait a little longer than the server-side limit, so QLever's own
+// "timed out" reply arrives before the browser gives up.
+const CLIENT_GRACE_MS = 5000;
+
+async function runQuery(query, { fetchFn, signal, timeoutS = QLEVER_TIMEOUT_S.results }) {
+  try {
+    return await fetchJson('QLever', QLEVER_API, {
+      fetchFn,
+      signal,
+      timeoutMs: timeoutS * 1000 + CLIENT_GRACE_MS,
+      init: {
+        method: 'POST',
+        headers: {
+          Accept: 'application/sparql-results+json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ query, timeout: `${timeoutS}s` }).toString(),
+      },
+    });
+  } catch (err) {
+    // QLever answers a timeout with HTTP 429 and "Operation timed out" in the body.
+    if (err instanceof SourceError && /timed out/i.test(err.detail ?? '')) {
+      throw new SourceError('QLever', `QLever gave up after ${timeoutS} seconds`, { status: err.status, cause: err });
+    }
+    throw err;
+  }
+}
+
 export async function fetchQlever(input, { filter = 'all', fetchFn, signal } = {}) {
-  const queries = buildQueries(input, filter);
+  const terms = asTerms(input);
+  const queries = buildQueries(terms, filter);
   const opts = { fetchFn, signal };
   const [totalJson, keysJson, tagsJson] = await Promise.all([
     runQuery(queries.total, opts),
@@ -133,15 +215,61 @@ export async function fetchQlever(input, { filter = 'all', fetchFn, signal } = {
     runQuery(queries.tags, opts),
   ]);
   const total = parseTotal(totalJson);
-  const tagRows = parseRows(tagsJson, input, total);
   return {
     source: 'qlever',
     total,
-    rows: [...parseRows(keysJson, input, total), ...tagRows],
+    rows: [...parseRows(keysJson, terms, total), ...parseRows(tagsJson, terms, total)],
     tagRowsTruncated: bindingRows(tagsJson).length >= TAG_ROW_LIMIT,
     keysOnly: false,
     dataUntil: null,
+    otherAvailable: filter === 'all',
     queries,
     links: { qlever: qleverUiUrl(queries.tags) },
   };
+}
+
+// Planet-wide count of every key in rows: Map key -> count. One cheap query.
+export async function fetchKeyTotals(rows, { fetchFn, signal } = {}) {
+  const query = keyTotalsQuery([...new Set(rows.map((r) => r.key))]);
+  const totals = new Map();
+  if (!query) return totals;
+  const json = await runQuery(query, { fetchFn, signal, timeoutS: QLEVER_TIMEOUT_S.other });
+  for (const b of bindingRows(json)) totals.set(keyFromIri(b.key.value), Number(b.count.value));
+  return totals;
+}
+
+// Planet-wide count of each given tag row: Map rowId -> count. One request,
+// but QLever runs one small count per row, so callers send rows in batches.
+export async function fetchTagTotals(tagRows, { fetchFn, signal } = {}) {
+  const query = tagTotalsQuery(tagRows);
+  const totals = new Map();
+  if (!query) return totals;
+  const json = await runQuery(query, { fetchFn, signal, timeoutS: QLEVER_TIMEOUT_S.other });
+  for (const b of bindingRows(json)) {
+    const r = tagRows[Number(b.i.value)];
+    if (r) totals.set(rowId(r), Number(b.count.value));
+  }
+  return totals;
+}
+
+// Fill in ofOther from key and/or tag totals (either may be null). Rows
+// without a total come back unchanged.
+export function withOtherTotals(rows, keyTotals, tagTotals) {
+  return rows.map((r) => {
+    const global = r.value === null ? keyTotals?.get(r.key) : tagTotals?.get(rowId(r));
+    return global ? { ...r, ofOther: r.count / global } : r;
+  });
+}
+
+// Second pass for QLever results: look up planet-wide counts and return rows
+// with ofOther filled in. Throws SourceError on failure; callers treat it as optional.
+export async function fetchOtherCounts(result, { fetchFn, signal } = {}) {
+  const other = buildOtherQueries(result.rows, result.filter);
+  if (!other) return result.rows;
+  const opts = { fetchFn, signal, timeoutS: QLEVER_TIMEOUT_S.other };
+  const [keysJson, tagsJson] = await Promise.all([
+    other.keys ? runQuery(other.keys, opts) : null,
+    other.tags ? runQuery(other.tags, opts) : null,
+  ]);
+  return applyOtherCounts(result.rows, other, keysJson, tagsJson);
 }

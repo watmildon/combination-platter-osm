@@ -1,8 +1,10 @@
 export class SourceError extends Error {
-  constructor(source, message, { status = null, cause } = {}) {
+  // detail: the service's own error text, when it sent one.
+  constructor(source, message, { status = null, cause, detail = null } = {}) {
     super(message, { cause });
     this.source = source;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -19,7 +21,10 @@ export async function fetchJson(source, url, { fetchFn = globalThis.fetch, signa
     throw new SourceError(source, timedOut ? `${source} timed out after ${Math.round(timeoutMs / 1000)}s` : `${source} could not be reached`, { cause: err });
   }
   if (!res.ok) {
-    throw new SourceError(source, `${source} returned HTTP ${res.status}`, { status: res.status });
+    // Keep the service's explanation if there is one (QLever puts it in `exception`).
+    const body = await res.json().catch(() => null);
+    const detail = typeof body?.exception === 'string' ? body.exception : null;
+    throw new SourceError(source, `${source} returned HTTP ${res.status}`, { status: res.status, detail });
   }
   try {
     return await res.json();

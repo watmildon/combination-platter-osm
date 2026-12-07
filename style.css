@@ -9,6 +9,10 @@
   --error: #b42318;
   --error-soft: #fdecea;
   --radius: 8px;
+  /* Diamond checkerboard behind the menu card */
+  --check-a: #efe6d6;
+  --check-b: #ddd0b9;
+  --check-size: 56px;
   color-scheme: light dark;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -24,17 +28,32 @@
     --accent-soft: #23392d;
     --error: #ff8a80;
     --error-soft: #3a1f1e;
+    --check-a: #1f2125;
+    --check-b: #2a2d32;
   }
 }
 
 * { box-sizing: border-box; }
 
+/* A conic gradient starting at 45deg splits each tile along its diagonals
+   (right/left triangles in one colour, top/bottom in the other); neighbouring
+   tiles join up into alternating diamonds. */
+html {
+  min-height: 100%;
+  background:
+    conic-gradient(from 45deg, var(--check-a) 25%, var(--check-b) 0 50%, var(--check-a) 0 75%, var(--check-b) 0)
+    0 0 / var(--check-size) var(--check-size);
+}
+
+/* The page itself is a "menu card" on top of the pattern, so text stays readable. */
 body {
-  margin: 0 auto;
+  margin: 32px auto;
   max-width: 1040px;
-  padding: 24px 20px 48px;
+  padding: 28px 28px 32px;
   background: var(--bg);
   color: var(--fg);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.12);
 }
 
 a { color: var(--accent); }
@@ -83,7 +102,56 @@ button {
 button.secondary { background: transparent; color: var(--accent); padding: 4px 12px; }
 
 .examples { color: var(--muted); margin: 10px 2px 18px; }
-.examples a { margin-left: 8px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92em; }
+.examples a { white-space: nowrap; margin-left: 8px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92em; }
+
+/* ---- settings gear (top-right of the search card) ---- */
+.search { position: relative; }
+.settings { position: absolute; top: 10px; right: 10px; }
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: normal;
+}
+.icon-button:hover, .icon-button[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+.icon-button .icon { width: 18px; height: 18px; transition: transform 0.25s ease; }
+.icon-button[aria-expanded="true"] .icon { transform: rotate(45deg); }
+/* Shown when Elements or Source is set to something other than the default. */
+.settings-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.settings-dot[hidden] { display: none; }
+.settings-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 280px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.settings-panel[hidden] { display: none; }
+.settings-panel select { width: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-button .icon { transition: none; }
+}
 
 /* ---- status ---- */
 .status {
@@ -92,19 +160,136 @@ button.secondary { background: transparent; color: var(--accent); padding: 4px 1
   background: var(--accent-soft);
 }
 .status.error { background: var(--error-soft); color: var(--error); }
-.status.busy::before {
-  content: "";
+/* ---- icons (Pinhead SVGs used as masks, so they take the text colour) ---- */
+.icon {
   display: inline-block;
-  width: 0.8em;
-  height: 0.8em;
-  margin-right: 8px;
-  vertical-align: -0.05em;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
+.i-plate    { --icon: url("icons/fork_beside_plate_beside_table_knife.svg"); }
+.i-tray     { --icon: url("icons/hand_holding_service_tray.svg"); }
+.i-pot      { --icon: url("icons/spoon_and_chefs_knife_and_pot.svg"); }
+.i-burger   { --icon: url("icons/burger.svg"); }
+.i-pizza    { --icon: url("icons/pizza_slice.svg"); }
+.i-taco     { --icon: url("icons/taco.svg"); }
+.i-sushi    { --icon: url("icons/sushi.svg"); }
+.i-noodles  { --icon: url("icons/noodle_bowl_with_steam.svg"); }
+.i-hot-dog  { --icon: url("icons/hot_dog.svg"); }
+.i-cheese   { --icon: url("icons/cheese_wedge.svg"); }
+.i-pretzel  { --icon: url("icons/pretzel_with_salt.svg"); }
+.i-sandwich { --icon: url("icons/sub_sandwich.svg"); }
+.i-bread    { --icon: url("icons/loaf_of_bread.svg"); }
+.i-egg      { --icon: url("icons/egg.svg"); }
+.i-apple    { --icon: url("icons/apple.svg"); }
+.i-spice    { --icon: url("icons/spice_bottle.svg"); }
+.i-donut    { --icon: url("icons/donut.svg"); }
+.i-cupcake  { --icon: url("icons/cupcake_with_cherry.svg"); }
+.i-coffee   { --icon: url("icons/coffee_mug_with_steam.svg"); }
+.i-gear     { --icon: url("icons/gear.svg"); }
+
+.site-header h1 { display: flex; align-items: center; gap: 12px; }
+
+/* GitHub link, top-right of the header (same style as XofY). */
+.site-header { position: relative; }
+.header-social { position: absolute; top: 0; right: 0; display: flex; gap: 12px; }
+.social-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+  background-color: var(--panel);
+  border-radius: 50%;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.1);
+  transition: color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+.social-link:hover { color: var(--fg); transform: translateY(-2px); box-shadow: 0 4px 8px rgb(0 0 0 / 0.15); }
+.social-link svg { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: reduce) {
+  .social-link { transition: none; }
+  .social-link:hover { transform: none; }
+}
+.logo { width: 1.5em; height: 1.5em; color: var(--accent); }
+
+.specials { white-space: nowrap; }
+.specials .icon { color: var(--accent); margin-right: 4px; }
+
+/* Loading: the waiter brings the tray (taginfo) or the pot is on (QLever). */
+.status { display: flex; align-items: center; gap: 10px; }
+.status[hidden] { display: none; }
+.status .icon { width: 1.4em; height: 1.4em; color: var(--accent); }
+.status.busy .icon, .icon.cooking { animation: serve 1.2s ease-in-out infinite; }
+.icon.cooking { width: 1.2em; height: 1.2em; color: var(--accent); }
+@keyframes serve {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-3px) rotate(-4deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status.busy .icon, .icon.cooking { animation: none; }
+}
+
+/* Empty results: an empty plate. */
+td.empty .icon { display: block; width: 3em; height: 3em; margin: 0 auto 8px; color: var(--line); }
+
+/* ---- conveyor belt of dishes across the top of the card ---- */
+.conveyor {
+  position: relative;
+  overflow: hidden;
+  margin: -6px 0 18px;
+  padding: 6px 0 12px;
+  font-size: 1.4rem;
+  color: color-mix(in srgb, var(--accent) 70%, transparent);
+  /* Dishes slide in and out of view rather than popping at the edges. */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+/* The belt surface: a dashed line that moves at the same speed as the dishes
+   (one set is about 1040px per 45s, about 23px/s, so one 12px dash per 0.52s). */
+.conveyor::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 12px);
+  animation: tread 0.52s linear infinite;
+}
+.belt { display: flex; width: max-content; animation: belt 45s linear infinite; }
+.belt-set { display: flex; }
+.dish {
+  display: inline-flex;
+  color: inherit;
+  margin-right: 44px; /* 16 dishes at this pitch make a set (~1040px) wider than the card (≤984px inside) */
+  animation: bob 2.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.35s);
+}
+.dish .icon { transition: transform 0.2s ease, color 0.2s ease; }
+.dish:hover .icon,
+.dish:focus-visible .icon { transform: scale(1.35) rotate(-8deg); color: var(--accent); }
+.dish:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+/* Point at the belt (or Tab onto a dish) to stop it, so dishes are easy to pick. */
+.conveyor:hover .belt,
+.conveyor:hover .dish,
+.conveyor:hover::after,
+.conveyor:focus-within .belt,
+.conveyor:focus-within .dish,
+.conveyor:focus-within::after { animation-play-state: paused; }
+@keyframes belt { to { transform: translateX(-50%); } }
+@keyframes tread { to { background-position: -12px 0; } }
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .belt, .dish, .conveyor::after { animation: none; }
+}
 
 /* ---- summary ---- */
 .summary p { margin: 4px 0; }
@@ -122,6 +307,7 @@ button.secondary { background: transparent; color: var(--accent); padding: 4px 1
   margin: 18px 0 10px;
 }
 .controls input#filter { flex: 0 1 260px; }
+
 
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; padding: 0; margin: 0; overflow: hidden; }
 .segmented[hidden] { display: none; }
@@ -170,6 +356,12 @@ td.pct { min-width: 170px; }
 .pct-cell .pct-text { min-width: 4.2em; }
 
 table.no-other th[data-sort="ofOther"], table.no-other td.other { display: none; }
+table.keys-view th[data-sort="value"], table.keys-view td.value { display: none; }
+
+/* "Load more" for "% of other", below the table */
+.load-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+.load-more[hidden] { display: none; }
+.error-text { color: var(--error); }
 
 /* ---- sparql ---- */
 .sparql { margin-top: 20px; }
@@ -185,7 +377,7 @@ table.no-other th[data-sort="ofOther"], table.no-other td.other { display: none;
   font-size: 0.85rem;
 }
 
-.site-footer { margin-top: 40px; color: var(--muted); font-size: 0.85rem; }
+.site-footer { margin-top: 40px; padding-top: 16px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 0.85rem; }
 
 .visually-hidden {
   position: absolute !important;
@@ -196,8 +388,46 @@ table.no-other th[data-sort="ofOther"], table.no-other td.other { display: none;
 }
 
 @media (max-width: 600px) {
-  body { padding: 16px 12px 40px; }
+  body { margin: 12px 8px; padding: 16px 12px 24px; border-radius: 10px; }
   th, td { padding: 6px 8px; }
-  th:last-child, td.links { display: none; }
+  td.links a.wiki { display: none; }
 }
 td.empty { text-align: center; padding: 24px; color: var(--muted); }
+
+/* ---- autocomplete ---- */
+.combo { position: relative; display: block; }
+.combo input { width: 100%; }
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.suggestions li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.suggestions li[aria-selected="true"], .suggestions li:hover { background: var(--accent-soft); }
+.s-label { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.s-key { color: var(--muted); }
+.s-count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.s-desc { grid-column: 1 / -1; color: var(--muted); font-size: 0.85em; }
+
+
+/* Value rows for a key the user asked about (its value breakdown). */
+tr.input-key td.key a { color: var(--accent); }
+td.links { white-space: nowrap; }
+td.links a + a { margin-left: 8px; }

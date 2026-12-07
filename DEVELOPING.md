@@ -1,0 +1,115 @@
+# Developing Combination Platter
+
+Combination Platter is a static site with no build step and no runtime dependencies: plain
+HTML, CSS and ES modules. Both data sources allow cross-origin requests, so the browser calls
+them directly and there is no backend.
+
+## Run locally
+
+ES modules don't load from `file://`, so serve the folder:
+
+```sh
+python -m http.server 8000      # or: npm run serve
+# open http://localhost:8000/?q=mimics=chimney
+```
+
+## Tests
+
+```sh
+npm test                        # node --test, Node 20+
+```
+
+The tests use a fake `fetch`, so they make no network calls. `npm run check-specials` is the
+one command that uses the live APIs (see [Today's specials](#todays-specials)).
+
+## How a lookup works
+
+1. **Parse** the input into terms (`src/parse.js`). Terms are joined with `+` or `&`. A value
+   containing either character goes in double quotes: `name="A & B"`. A pasted taginfo or OSM
+   wiki URL also works.
+2. **taginfo first** (`src/taginfo.js`), for a single key or tag. It's fast and includes
+   "% of other", but it only stores combinations for common keys and tags. For a key it lists
+   other keys only, not their values.
+3. **QLever fallback** (`src/qlever.js`), when taginfo has no combinations or there are several
+   terms. The site builds three SPARQL queries (object count, keys, key=value tags) and runs
+   them against QLever's `osm-planet` endpoint. The queries are shown under "SPARQL used" so
+   people can take them to the QLever UI.
+
+`src/lookup.js` makes that choice. The ⚙ settings can force one source or filter by element
+type.
+
+### Going easy on QLever
+
+QLever is a shared public service, so the site keeps its load down:
+
+- **"% of other" is fetched sparingly.** It needs a planet-wide count for every key and tag in
+  the results. Key totals are one cheap query, sent when the table appears. Tag totals are
+  expensive, so they're fetched only when the Tags view is open, 100 tags at a time (most
+  common first), with a "load more" button. They're skipped when filtering by element type,
+  because the extra type join is slow for big keys like `building` or `name`.
+- **Results are cached** in memory for the visit (`src/cache.js`, the 20 most recent searches,
+  including any "% of other" counts so far). Going back to a search doesn't ask again.
+- **Every request carries a time limit.** QLever doesn't stop a query when the browser hangs up,
+  so each request sends QLever's `timeout` parameter: 90 seconds for the results and 60 for
+  "% of other" (`QLEVER_TIMEOUT_S`; qlever.dev accepts up to 300). A timeout comes back as
+  HTTP 429 and is shown as "QLever gave up after N seconds".
+- QLever's websocket cancel (`Query-Id` header plus `/watch/<id>`) doesn't take effect through
+  qlever.dev at the moment, so it isn't used.
+
+## Today's specials
+
+The example links under the search box change every day. They're picked from a hand-curated
+pool in `src/specials.js`, split into courses: one starter (everyday features), two mains (food
+and drink), one side (rarer tags, often answered by QLever) and one combination platter (a
+multi-tag query). The pick depends only on the UTC date, so everyone sees the same specials, and
+they change at 00:00 UTC. Each course works through its whole pool before repeating.
+
+The conveyor belt dishes at the top of the page work the same way: each one links to the tag
+in `src/dishes.js`.
+
+After editing either list, check that every entry still finds objects. This uses the live
+taginfo and QLever APIs, one request at a time:
+
+```sh
+npm run check-specials
+```
+
+Keep platters to combinations with well under ~50k objects, so they load in a few seconds.
+
+## Layout
+
+| File | Purpose |
+|---|---|
+| `index.html`, `style.css` | Page and styles |
+| `src/app.js` | DOM wiring, URL state (`?q=…&type=…&source=…`) and rendering |
+| `src/lookup.js` | Source selection: taginfo, falling back to QLever |
+| `src/taginfo.js` | taginfo API v4 client and normalisation |
+| `src/qlever.js` | SPARQL builder, QLever client, "% of other" totals, time limits |
+| `src/parse.js` | Parses user input (terms joined by `+`/`&`, taginfo or wiki URLs) |
+| `src/suggest.js` | Autocomplete logic: active term, taginfo request, inserting the pick |
+| `src/autocomplete.js` | Accessible combobox UI for the search box |
+| `src/table.js` | Filtering, sorting and number formatting |
+| `src/cache.js` | Least-recently-used cache for results |
+| `src/http.js` | `fetch` wrapper with timeouts and errors |
+| `src/specials.js` | The daily specials: the pool and the date-based pick |
+| `src/dishes.js` | The conveyor belt dishes and their tags |
+| `scripts/check-specials.mjs` | Checks every special and dish against live data |
+| `icons/` | [Pinhead](https://pinhead.ink) icons (CC0), pinned to v16.26.0, plus `gear.svg`. See `icons/README.md` |
+| `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png` | Site icons (the Pinhead plate on a green tile) |
+| `screenshot.png` | Screenshot for the README |
+
+## Known limits
+
+- taginfo returns at most 999 rows per request. The site fetches one page.
+- QLever's key=value list is capped at 1,000 rows. Its key list is complete.
+- Keys with spaces or other characters that aren't allowed in an IRI are percent-encoded when
+  building the SPARQL query. This hasn't been checked against how osm2rdf encodes such keys.
+
+## Deploying
+
+Any static host works. With GitHub Pages, serve `main` from the repository root.
+
+Script and stylesheet URLs aren't versioned, and GitHub Pages lets browsers cache files for 10
+minutes. For a few minutes after a deploy, a visitor can get a mix of old and new modules, which
+breaks the page if an import changed. Adding a version string to the URLs at deploy time would
+prevent that.
