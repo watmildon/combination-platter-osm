@@ -39,6 +39,39 @@ one command that uses the live APIs (see [Today's specials](#todays-specials)).
 `src/lookup.js` makes that choice. The ⚙ settings can force one source or filter by element
 type.
 
+### The QLever queries
+
+For `mimics=chimney`, the two queries are:
+
+```sparql
+# Keys used alongside the input
+SELECT ?key (COUNT(?element) AS ?count) WHERE {
+  ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
+  ?element ?key ?value .
+  FILTER(STRSTARTS(STR(?key), "https://www.openstreetmap.org/wiki/Key:"))
+}
+GROUP BY ?key
+ORDER BY DESC(?count)
+```
+
+```sparql
+# Tags (key=value) used alongside the input
+SELECT ?key ?value (COUNT(?element) AS ?count) WHERE {
+  ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
+  ?element ?key ?value .
+  FILTER(STRSTARTS(STR(?key), "https://www.openstreetmap.org/wiki/Key:"))
+}
+GROUP BY ?key ?value
+ORDER BY DESC(?count)
+LIMIT 1000
+```
+
+The keys result includes a row for `Key:mimics`, and its count is the total (463 in December
+2026).
+Each extra term adds one more `?element <Key:…> … .` line. A key on its own (`mimics`) uses a
+variable for the value (`?inputValue`) instead of a quoted string. The element type setting adds
+`?element a <https://www.openstreetmap.org/node> .` (or `way`, `relation`).
+
 ### Going easy on QLever
 
 QLever is a shared public service, so the site keeps its load down:
