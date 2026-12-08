@@ -31,9 +31,10 @@ one command that uses the live APIs (see [Today's specials](#todays-specials)).
    "% of other", but it only stores combinations for common keys and tags. For a key it lists
    other keys only, not their values.
 3. **QLever fallback** (`src/qlever.js`), when taginfo has no combinations or there are several
-   terms. The site builds three SPARQL queries (object count, keys, key=value tags) and runs
-   them against QLever's `osm-planet` endpoint. The queries are shown under "SPARQL used" so
-   people can take them to the QLever UI.
+   terms. The site runs two SPARQL queries (keys, key=value tags) against QLever's
+   `osm-planet` endpoint. The object count comes from the keys result: an element has one value
+   per key, so the input key's row counts every match. "SPARQL used" also shows a standalone
+   count query so people can take all three to the QLever UI.
 
 `src/lookup.js` makes that choice. The ⚙ settings can force one source or filter by element
 type.
