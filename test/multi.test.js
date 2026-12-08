@@ -71,7 +71,6 @@ test('parseRows keeps the value breakdown of key-only terms', () => {
 });
 
 const qleverRoutes = [
-  [(u, b) => isQlever(u) && b.includes('AS ?total'), sparql([{ total: { value: '10' } }])],
   [(u, b) => isQlever(u) && /GROUP BY \?key\n/.test(b), sparql([keyB('height', 4)])],
   [(u, b) => isQlever(u) && b.includes('GROUP BY ?key ?value'), sparql([keyB('mimics', 7, 'chimney')])],
 ];

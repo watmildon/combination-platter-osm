@@ -15,12 +15,12 @@ function recordingFetch(reply) {
   return fn;
 }
 
-const okFor = (q) => (q.includes('AS ?total') ? sparql([{ total: { value: '1' } }]) : sparql([keyB('height', 1)]));
+const okFor = () => sparql([keyB('height', 1)]);
 
 test('results queries ask QLever to stop after 90 seconds', async () => {
   const fetchFn = recordingFetch(okFor);
   await fetchQlever({ key: 'mimics', value: 'chimney' }, { fetchFn });
-  assert.equal(fetchFn.bodies.length, 3);
+  assert.equal(fetchFn.bodies.length, 2);
   for (const b of fetchFn.bodies) assert.equal(b.get('timeout'), `${QLEVER_TIMEOUT_S.results}s`);
   assert.equal(QLEVER_TIMEOUT_S.results, 90);
 });

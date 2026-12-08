@@ -33,12 +33,10 @@ const keyB = (k, c, v) => ({
 const isCombos = (u) => String(u).includes('/combinations');
 const isStats = (u) => String(u).includes('/stats');
 const isQlever = (u) => String(u).startsWith('https://qlever.dev/');
-const qTotal = (u, b) => isQlever(u) && b.includes('AS ?total');
 const qKeys = (u, b) => isQlever(u) && /GROUP BY \?key\n/.test(b);
 const qTags = (u, b) => isQlever(u) && b.includes('GROUP BY ?key ?value');
 
 const qleverRoutes = [
-  [qTotal, sparql([{ total: { value: '463' } }])],
   [qKeys, sparql([keyB('mimics', 463), keyB('man_made', 463)])],
   [qTags, sparql([keyB('mimics', 463, 'chimney'), keyB('location', 396, 'roof')])],
 ];
