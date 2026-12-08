@@ -46,6 +46,8 @@ const OTHER_TAGS = `  ?element ?key ?value .
 export function buildQueries(input, filter = 'all') {
   const where = inputPattern(asTerms(input), filter);
   return {
+    // Not run by the site (the total comes from the keys result, see
+    // totalFromKeys). Kept for the "SPARQL used" panel and check-specials.
     total: `SELECT (COUNT(DISTINCT ?element) AS ?total) WHERE {
 ${where}
 }`,
@@ -130,6 +132,18 @@ export function parseTotal(json) {
   return b ? Number(b.total.value) : 0;
 }
 
+// The number of objects with the input, read off the keys result instead of a
+// separate COUNT query. An element has at most one value per key and every
+// match has every input key, so each input key's row counts exactly the
+// matching elements. No rows means no matches.
+export function totalFromKeys(json, input) {
+  const inputKeys = new Set(asTerms(input).map((t) => t.key));
+  for (const b of bindingRows(json)) {
+    if (inputKeys.has(keyFromIri(b.key.value))) return Number(b.count.value);
+  }
+  return 0;
+}
+
 // QLever bindings -> our common row shape.
 // Rows that every result has are dropped: the key row for each input key, and
 // the tag row for each input tag. For a key-only term (like "mascot") the
@@ -209,12 +223,11 @@ export async function fetchQlever(input, { filter = 'all', fetchFn, signal } = {
   const terms = asTerms(input);
   const queries = buildQueries(terms, filter);
   const opts = { fetchFn, signal };
-  const [totalJson, keysJson, tagsJson] = await Promise.all([
-    runQuery(queries.total, opts),
+  const [keysJson, tagsJson] = await Promise.all([
     runQuery(queries.keys, opts),
     runQuery(queries.tags, opts),
   ]);
-  const total = parseTotal(totalJson);
+  const total = totalFromKeys(keysJson, terms);
   return {
     source: 'qlever',
     total,

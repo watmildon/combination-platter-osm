@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyIri, sparqlString, buildQueries, keyFromIri, parseRows, parseTotal, qleverUiUrl } from '../src/qlever.js';
+import { keyIri, sparqlString, buildQueries, keyFromIri, parseRows, parseTotal, totalFromKeys, qleverUiUrl } from '../src/qlever.js';
 
 const binding = (key, count, value) => ({
   key: { type: 'uri', value: `https://www.openstreetmap.org/wiki/Key:${key}` },
@@ -60,6 +60,14 @@ test('parseRows computes share of input and drops the input key', () => {
 test('parseTotal reads the count, 0 when empty', () => {
   assert.equal(parseTotal(bindings([{ total: { value: '463' } }])), 463);
   assert.equal(parseTotal(bindings([])), 0);
+});
+
+test('totalFromKeys reads the input key row, 0 when empty', () => {
+  const json = bindings([binding('man_made', 500), binding('mimics', 463), binding('location', 396)]);
+  assert.equal(totalFromKeys(json, { key: 'mimics', value: 'chimney' }), 463);
+  assert.equal(totalFromKeys(json, [{ key: 'mimics', value: null }, { key: 'height', value: '30' }]), 463);
+  assert.equal(totalFromKeys(bindings([]), { key: 'mimics', value: null }), 0);
+  assert.throws(() => totalFromKeys({ exception: 'boom' }, { key: 'x', value: null }), /unexpected response/);
 });
 
 test('malformed QLever responses raise', () => {
