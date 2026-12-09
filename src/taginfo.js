@@ -49,6 +49,13 @@ export function normalizeCombinations(json) {
   }));
 }
 
+// How many objects have this key or tag (of the chosen element type), from
+// taginfo's /stats. null when taginfo doesn't say.
+export async function fetchCount(input, { filter = 'all', fetchFn, signal } = {}) {
+  const stats = await fetchJson('taginfo', statsUrl(input), { fetchFn, signal, timeoutMs: 10000 });
+  return totalFromStats(stats, filter);
+}
+
 export async function fetchTaginfo(input, { filter = 'all', fetchFn, signal } = {}) {
   const opts = { fetchFn, signal, timeoutMs: 20000 };
   const [combos, stats] = await Promise.all([

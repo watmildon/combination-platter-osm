@@ -8,6 +8,8 @@
   --accent-soft: #d8eadf;
   --error: #b42318;
   --error-soft: #fdecea;
+  --warn: #7a4b00;
+  --warn-soft: #fdf1d8;
   --radius: 8px;
   /* Diamond checkerboard behind the menu card */
   --check-a: #efe6d6;
@@ -28,6 +30,8 @@
     --accent-soft: #23392d;
     --error: #ff8a80;
     --error-soft: #3a1f1e;
+    --warn: #f2c46d;
+    --warn-soft: #3a2f1a;
     --check-a: #1f2125;
     --check-b: #2a2d32;
   }
@@ -160,6 +164,10 @@ button.secondary { background: transparent; color: var(--accent); padding: 4px 1
   background: var(--accent-soft);
 }
 .status.error { background: var(--error-soft); color: var(--error); }
+.status.warn { background: var(--warn-soft); color: var(--warn); align-items: flex-start; }
+.status.warn .icon { color: var(--warn); }
+.status-body { display: flex; flex-direction: column; gap: 8px; }
+.status-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* ---- icons (Pinhead SVGs used as masks, so they take the text colour) ---- */
 .icon {
   display: inline-block;

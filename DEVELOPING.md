@@ -26,15 +26,19 @@ one command that uses the live APIs (see [Today's specials](#todays-specials)).
 
 1. **Parse** the input into terms (`src/parse.js`). Terms are joined with `+` or `&`. A value
    containing either character goes in double quotes: `name="A & B"`. A pasted taginfo or OSM
-   wiki URL also works.
+   wiki URL also works. The `+` is required: `highway=motorway lanes=6` is one tag whose value
+   is `motorway lanes=6`. Since that's almost always a mistake, an unquoted `=` in a value
+   shows a warning before anything is looked up, offering the split
+   (`highway=motorway + lanes=6`) or the input as typed. Quoted values don't warn.
 2. **taginfo first** (`src/taginfo.js`), for a single key or tag. It's fast and includes
    "% of other", but it only stores combinations for common keys and tags. For a key it lists
    other keys only, not their values.
 3. **QLever fallback** (`src/qlever.js`), when taginfo has no combinations or there are several
    terms. The site runs two SPARQL queries (keys, key=value tags) against QLever's
-   `osm-planet` endpoint. The object count comes from the keys result: an element has one value
-   per key, so the input key's row counts every match. "SPARQL used" also shows a standalone
-   count query so people can take all three to the QLever UI.
+   `osm-planet` endpoint. The object count comes from the keys result: every match has every
+   input key, so an input key's row counts the matches (but see the split values under
+   [Known limits](#known-limits)). "SPARQL used" also shows a standalone count query so people
+   can take all three to the QLever UI.
 
 `src/lookup.js` makes that choice. The ⚙ settings can force one source or filter by element
 type.
@@ -76,6 +80,12 @@ variable for the value (`?inputValue`) instead of a quoted string. The element t
 
 QLever is a shared public service, so the site keeps its load down:
 
+- **Big inputs get a warning first.** Before asking QLever, the site gets each term's object
+  count from taginfo's `/stats` (or reuses the count it already has in auto mode). If even the
+  rarest term is on more than 1,000,000 objects (`QLEVER_WARN_AT` in `src/lookup.js`), it shows
+  a warning with "Ask QLever anyway" (and "Show taginfo's numbers" for a single term) instead
+  of running the queries. In December 2026, ~500k objects took 15 seconds and ~1.3M hit the
+  90-second limit. If taginfo can't give the counts, the lookup goes ahead.
 - **"% of other" is fetched sparingly.** It needs a planet-wide count for every key and tag in
   the results. Key totals are one cheap query, sent when the table appears. Tag totals are
   expensive, so they're fetched only when the Tags view is open, 100 tags at a time (most
@@ -138,6 +148,18 @@ Keep platters to combinations with well under ~50k objects, so they load in a fe
 - QLever's key=value list is capped at 1,000 rows. Its key list is complete.
 - Keys with spaces or other characters that aren't allowed in an IRI are percent-encoded when
   building the SPARQL query. This hasn't been checked against how osm2rdf encodes such keys.
+- **QLever counts can run high for multi-valued keys.** osm2rdf stores some keys with
+  `;`-separated values as one triple per value: `ref=I 35W;US 10` becomes `"I 35W"` and
+  `"US 10"`. `ref` is split; `cuisine` isn't. The queries count triples (`COUNT(?element)`), so:
+  - a split key's row can count more than the matching objects. For
+    `highway=motorway + lanes=6`, `ref` shows 9,431 of 8,323 objects (113% "of input").
+  - when an input key is split, every row and the total run high. For
+    `highway=motorway + ref`, the total shows 1,827,179, but 1,345,327 objects match.
+  - split keys' tag rows list each part (`ref=I 35W`), not the whole value as taginfo does.
+
+  `COUNT(DISTINCT ?element)` in the keys and tags queries gives exact counts (checked
+  December 2026). It hasn't been adopted because the differences are small for most lookups.
+  The planet-wide key totals for "% of other" count triples too.
 
 ## Deploying
 

@@ -9,6 +9,9 @@
 //   "mimics" = "chimney"           tag (quotes and spaces around '=' are tolerated)
 //   man_made=mast + mimics=chimney several terms, joined with + or &
 //   name="A & B" + amenity=cafe    quotes protect + and & inside a value
+//
+// Terms need the + (or &): "highway=motorway lanes=6" is one tag whose value
+// is "motorway lanes=6". equalsInValue spots that so the page can ask.
 //   https://taginfo.openstreetmap.org/keys/mascot
 //   https://taginfo.openstreetmap.org/tags/mimics=chimney
 //   https://wiki.openstreetmap.org/wiki/Key:mascot
@@ -100,6 +103,57 @@ export function formatTerm({ key, value }) {
 
 export function formatInput(input) {
   return asTerms(input).map(formatTerm).join(' + ');
+}
+
+// A value with an unquoted '=' in it is usually two tags missing the '+'
+// between them, like "highway=motorway lanes=6". Returns null if there's none,
+// or { value, suggestion }: the first such value, and the input with a '+'
+// before each word that has an '=' (null when there's no such word to split at).
+// A quoted value ("a=b") is taken as meant.
+export function equalsInValue(raw) {
+  const text = String(raw ?? '').trim();
+  if (unwrapUrl(text) !== null) return null;
+  let found = null;
+  let suggestion = '';
+  let last = 0;
+  for (const seg of splitTerms(text)) {
+    const eq = indexOfUnquoted(seg.text, '=');
+    const rawValue = eq === -1 ? '' : seg.text.slice(eq + 1).trim();
+    if (!rawValue || /^"(.*)"$|^'(.*)'$/.test(rawValue) || indexOfUnquoted(rawValue, '=') === -1) continue;
+    found ??= parseTerm(seg.text).value;
+    const split = splitAtTags(seg.text);
+    if (split.length > 1) {
+      suggestion += text.slice(last, seg.start) + split.join(' + ');
+      last = seg.end;
+    }
+  }
+  if (found === null) return null;
+  return { value: found, suggestion: last ? suggestion + text.slice(last) : null };
+}
+
+// Split a term's text before the key of each later unquoted '=':
+// "highway = motorway lanes = 6" -> ["highway = motorway", "lanes = 6"].
+// A key must follow whitespace and come after some value, so "a=b=c" stays whole.
+function splitAtTags(s) {
+  const eqs = [];
+  let quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') quoted = !quoted;
+    else if (!quoted && s[i] === '=') eqs.push(i);
+  }
+  const cuts = [];
+  let prevEq = eqs[0];
+  for (const eq of eqs.slice(1)) {
+    let i = eq;
+    while (i > 0 && /\s/.test(s[i - 1])) i--;  // spaces before '='
+    while (i > 0 && !/\s/.test(s[i - 1])) i--; // the key
+    if (i > 0 && s.slice(prevEq + 1, i).trim()) {
+      cuts.push(i);
+      prevEq = eq;
+    }
+  }
+  const bounds = [0, ...cuts, s.length];
+  return cuts.map((_, k) => s.slice(bounds[k], bounds[k + 1]).trim()).concat(s.slice(bounds.at(-2)).trim());
 }
 
 // If the whole input is a taginfo or wiki URL, return the "key" or "key=value" it points at.

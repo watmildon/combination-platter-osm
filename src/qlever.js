@@ -51,7 +51,8 @@ export function buildQueries(input, filter = 'all') {
     total: `SELECT (COUNT(DISTINCT ?element) AS ?total) WHERE {
 ${where}
 }`,
-    // An element has at most one value per key, so COUNT(?element) == distinct elements.
+    // COUNT(?element) counts triples, which is the number of elements except
+    // for keys osm2rdf splits into one triple per value (see DEVELOPING.md).
     keys: `SELECT ?key (COUNT(?element) AS ?count) WHERE {
 ${where}
 ${OTHER_TAGS}
@@ -133,9 +134,10 @@ export function parseTotal(json) {
 }
 
 // The number of objects with the input, read off the keys result instead of a
-// separate COUNT query. An element has at most one value per key and every
-// match has every input key, so each input key's row counts exactly the
-// matching elements. No rows means no matches.
+// separate COUNT query. Every match has every input key, and an element
+// usually has one triple per key, so an input key's row counts the matching
+// elements. It runs high when an input key is one osm2rdf splits on ';' (see
+// DEVELOPING.md, "Known limits"). No rows means no matches.
 export function totalFromKeys(json, input) {
   const inputKeys = new Set(asTerms(input).map((t) => t.key));
   for (const b of bindingRows(json)) {

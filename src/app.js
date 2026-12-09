@@ -1,6 +1,6 @@
-import { parseQuery, formatInput, formatTerm, InputError } from './parse.js';
-import { lookup } from './lookup.js';
-import { fetchKeyTotals, fetchTagTotals, withOtherTotals, tagRowsByCount, rowId, OTHER_TAG_LIMIT } from './qlever.js';
+import { parseQuery, formatInput, formatTerm, equalsInValue, InputError } from './parse.js';
+import { lookup, LargeLookupError, QLEVER_WARN_AT } from './lookup.js';
+import { QLEVER_TIMEOUT_S, fetchKeyTotals, fetchTagTotals, withOtherTotals, tagRowsByCount, rowId, OTHER_TAG_LIMIT } from './qlever.js';
 import { createCache } from './cache.js';
 import { selectRows, formatCount, formatPercent, wikiUrl } from './table.js';
 import { attachAutocomplete } from './autocomplete.js';
@@ -89,12 +89,14 @@ function updateSettingsBadge() {
 // ---------- status ----------
 
 // icon: a class from style.css (e.g. 'i-tray'), shown before the message.
-function setStatus(message, { busy = false, error = false, icon = null } = {}) {
+// actions: buttons shown after it.
+function setStatus(message, { busy = false, error = false, warn = false, icon = null, actions = [] } = {}) {
   clearInterval(ticker);
   els.status.hidden = !message;
-  els.status.className = `status${busy ? ' busy' : ''}${error ? ' error' : ''}`;
+  els.status.className = `status${busy ? ' busy' : ''}${error ? ' error' : ''}${warn ? ' warn' : ''}`;
   const text = h('span', {}, message ?? '');
-  els.status.replaceChildren(icon ? h('span', { class: `icon ${icon}`, 'aria-hidden': 'true' }) : '', text);
+  els.status.replaceChildren(icon ? h('span', { class: `icon ${icon}`, 'aria-hidden': 'true' }) : '',
+    actions.length ? h('div', { class: 'status-body' }, text, h('div', { class: 'status-actions' }, actions)) : text);
   if (busy) {
     const started = Date.now();
     ticker = setInterval(() => {
@@ -106,7 +108,10 @@ function setStatus(message, { busy = false, error = false, icon = null } = {}) {
 
 // ---------- search ----------
 
-async function run() {
+// The user can wave off either warning, so later steps skip them:
+// asTyped: a value with '=' in it is meant (see warnEquals).
+// allowLarge: skip the "this is too big for QLever" check.
+async function run({ asTyped = false, allowLarge = false } = {}) {
   inFlight?.abort();
   otherInFlight?.abort();
   let terms;
@@ -128,11 +133,15 @@ async function run() {
   const cached = results.get(cacheKey);
   if (cached) return show(cached);
 
+  const equals = asTyped ? null : equalsInValue(els.q.value);
+  if (equals) return warnEquals(equals);
+
   try {
     const result = await lookup(terms, {
       source: els.source.value,
       filter: els.type.value,
       signal: controller.signal,
+      warnAbove: allowLarge ? null : QLEVER_WARN_AT,
       onProgress: (src) => setStatus(
         src === 'taginfo'
           ? `Asking taginfo about ${label}…`
@@ -146,9 +155,45 @@ async function run() {
     show(entry);
   } catch (err) {
     if (controller.signal.aborted) return;
+    if (err instanceof LargeLookupError) return warnLarge(terms, err);
     setStatus(err.message || 'Something went wrong.', { error: true });
     console.error(err);
   }
+}
+
+// The input is on too many objects for QLever to answer in time: say so, and
+// let the user go ahead anyway or (for one term) take taginfo's numbers.
+function warnLarge(terms, { term, count }) {
+  const typeWord = els.type.value === 'all' ? 'objects' : els.type.value;
+  const size = `about ${formatCount(count)} ${typeWord}`;
+  const what = terms.length === 1
+    ? `${formatInput(terms)} is on ${size}.`
+    : `${formatTerm(term)}, the rarest of these, is on ${size}, so this combination could be that big too.`;
+  const actions = [h('button', { type: 'button', onclick: () => run({ asTyped: true, allowLarge: true }) }, 'Ask QLever anyway')];
+  if (terms.length === 1) {
+    actions.push(h('button', {
+      type: 'button', class: 'secondary',
+      onclick: () => { els.source.value = 'taginfo'; writeUrl(); run({ asTyped: true }); },
+    }, "Show taginfo's numbers"));
+  }
+  setStatus(`${what} QLever usually gives up after ${QLEVER_TIMEOUT_S.results} seconds on lookups that big.`,
+    { warn: true, icon: 'i-pot', actions });
+}
+
+// A value has an '=' in it, which usually means a missing '+' between two
+// tags. Offer the split (when there's an obvious one) or the input as typed.
+function warnEquals({ value, suggestion }) {
+  const actions = [];
+  if (suggestion) {
+    actions.push(h('button', {
+      type: 'button',
+      onclick: () => { els.q.value = suggestion; writeUrl(); run(); },
+    }, `Look up ${suggestion}`));
+  }
+  actions.push(h('button', { type: 'button', class: suggestion ? 'secondary' : null, onclick: () => run({ asTyped: true }) },
+    'Look up as typed'));
+  setStatus(`The value “${value}” has an = in it. To look up objects with several tags, join them with +. `
+    + 'If the = belongs in the value, put the value in "quotes".', { warn: true, actions });
 }
 
 function show(entry) {
