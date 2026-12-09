@@ -40,8 +40,34 @@ function inputPattern(terms, filter) {
   return lines.join('\n');
 }
 
-const OTHER_TAGS = `  ?element ?key ?value .
-  FILTER(STRSTARTS(STR(?key), "${KEY_IRI_BASE}"))`;
+const indent = (text, spaces) => text.replace(/^/gm, ' '.repeat(spaces));
+
+// Count the keys (groupBy '?key') or tags ('?key ?value') on the matching
+// elements. Two things keep this fast on big inputs (measured December 2026,
+// see DEVELOPING.md):
+//   - The matching elements come from a DISTINCT subquery. QLever then often
+//     reads only the part of the index holding them (postal_code: 2.4B rows
+//     read instead of 33B, about 15s instead of timing out).
+//   - The FILTER that drops non-tag predicates (rdf:type, geometry, metadata)
+//     runs on the grouped rows, not on every joined row. Before grouping it
+//     took 41 of 46 seconds for place on nodes.
+// COUNT(?element) counts triples, which is the number of elements except for
+// keys osm2rdf splits into one triple per value (see DEVELOPING.md).
+function groupedQuery(where, groupBy) {
+  return `SELECT ${groupBy} ?count WHERE {
+  {
+    SELECT ${groupBy} (COUNT(?element) AS ?count) WHERE {
+      { SELECT DISTINCT ?element WHERE {
+${indent(where, 6)}
+      } }
+      ?element ?key ?value .
+    }
+    GROUP BY ${groupBy}
+  }
+  FILTER(STRSTARTS(STR(?key), "${KEY_IRI_BASE}"))
+}
+ORDER BY DESC(?count)`;
+}
 
 export function buildQueries(input, filter = 'all') {
   const where = inputPattern(asTerms(input), filter);
@@ -51,21 +77,8 @@ export function buildQueries(input, filter = 'all') {
     total: `SELECT (COUNT(DISTINCT ?element) AS ?total) WHERE {
 ${where}
 }`,
-    // COUNT(?element) counts triples, which is the number of elements except
-    // for keys osm2rdf splits into one triple per value (see DEVELOPING.md).
-    keys: `SELECT ?key (COUNT(?element) AS ?count) WHERE {
-${where}
-${OTHER_TAGS}
-}
-GROUP BY ?key
-ORDER BY DESC(?count)`,
-    tags: `SELECT ?key ?value (COUNT(?element) AS ?count) WHERE {
-${where}
-${OTHER_TAGS}
-}
-GROUP BY ?key ?value
-ORDER BY DESC(?count)
-LIMIT ${TAG_ROW_LIMIT}`,
+    keys: groupedQuery(where, '?key'),
+    tags: `${groupedQuery(where, '?key ?value')}\nLIMIT ${TAG_ROW_LIMIT}`,
   };
 }
 
@@ -134,16 +147,20 @@ export function parseTotal(json) {
 }
 
 // The number of objects with the input, read off the keys result instead of a
-// separate COUNT query. Every match has every input key, and an element
-// usually has one triple per key, so an input key's row counts the matching
-// elements. It runs high when an input key is one osm2rdf splits on ';' (see
-// DEVELOPING.md, "Known limits"). No rows means no matches.
+// separate COUNT query. Every match has every input key, so each input key's
+// row counts at least the matches, and exactly that many unless osm2rdf split
+// the key's values on ';' (see DEVELOPING.md, "Known limits"). The smallest
+// input key row is used, so the total is exact if any input key isn't split.
+// No rows means no matches.
 export function totalFromKeys(json, input) {
   const inputKeys = new Set(asTerms(input).map((t) => t.key));
+  let total = null;
   for (const b of bindingRows(json)) {
-    if (inputKeys.has(keyFromIri(b.key.value))) return Number(b.count.value);
+    if (!inputKeys.has(keyFromIri(b.key.value))) continue;
+    const count = Number(b.count.value);
+    if (total === null || count < total) total = count;
   }
-  return 0;
+  return total ?? 0;
 }
 
 // QLever bindings -> our common row shape.

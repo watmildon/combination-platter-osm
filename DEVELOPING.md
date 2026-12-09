@@ -49,32 +49,65 @@ For `mimics=chimney`, the two queries are:
 
 ```sparql
 # Keys used alongside the input
-SELECT ?key (COUNT(?element) AS ?count) WHERE {
-  ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
-  ?element ?key ?value .
+SELECT ?key ?count WHERE {
+  {
+    SELECT ?key (COUNT(?element) AS ?count) WHERE {
+      { SELECT DISTINCT ?element WHERE {
+        ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
+      } }
+      ?element ?key ?value .
+    }
+    GROUP BY ?key
+  }
   FILTER(STRSTARTS(STR(?key), "https://www.openstreetmap.org/wiki/Key:"))
 }
-GROUP BY ?key
 ORDER BY DESC(?count)
 ```
 
 ```sparql
 # Tags (key=value) used alongside the input
-SELECT ?key ?value (COUNT(?element) AS ?count) WHERE {
-  ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
-  ?element ?key ?value .
+SELECT ?key ?value ?count WHERE {
+  {
+    SELECT ?key ?value (COUNT(?element) AS ?count) WHERE {
+      { SELECT DISTINCT ?element WHERE {
+        ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
+      } }
+      ?element ?key ?value .
+    }
+    GROUP BY ?key ?value
+  }
   FILTER(STRSTARTS(STR(?key), "https://www.openstreetmap.org/wiki/Key:"))
 }
-GROUP BY ?key ?value
 ORDER BY DESC(?count)
 LIMIT 1000
 ```
 
-The keys result includes a row for `Key:mimics`, and its count is the total (463 in December
-2026).
-Each extra term adds one more `?element <Key:…> … .` line. A key on its own (`mimics`) uses a
-variable for the value (`?inputValue`) instead of a quoted string. The element type setting adds
+The input patterns sit in the `SELECT DISTINCT ?element` subquery. Each extra term adds one more
+`?element <Key:…> … .` line there. A key on its own (`mimics`) uses a variable for the value
+(`?inputValue`) instead of a quoted string. The element type setting adds
 `?element a <https://www.openstreetmap.org/node> .` (or `way`, `relation`).
+
+The total is the count on the input key's row in the keys result (463 for `Key:mimics` in
+December 2026). With several terms, the smallest input key row is used.
+
+Two choices keep big inputs inside the time limit. Both were measured on qlever.dev in December
+2026; the results are the same either way.
+
+- **The key filter runs after grouping.** It drops non-tag predicates (`rdf:type`, geometry,
+  metadata) using a string comparison. Run on every joined row, it took 41 of 46 seconds for
+  `place` on nodes (94M rows). On the grouped rows (8.5k keys), it takes milliseconds.
+- **Matching elements come from a `DISTINCT` subquery.** QLever then often reads only the part
+  of its index that holds those elements. For `postal_code`, it read 2.4B rows instead of 33B,
+  and the lookup finished in about 15 seconds instead of timing out. It doesn't always help:
+  `amenity=bench` (all element types) still read all 33B rows and timed out. Choosing an
+  element type reliably gets the faster plan: 4–8M nodes take a few seconds for the keys.
+
+| Input | Element types | Before | After |
+|---|---|---|---|
+| `mimics=chimney`, `mascot`, `man_made=mast + mimics` | all | under 1s | under 1s |
+| `shop=supermarket` (~500k) | all | 10.5s | 10.5s |
+| `postal_code` (~1.3M) | all | timed out (90s) | 14.9s |
+| `place` (~7.7M) | nodes | keys 46s | 23.6s |
 
 ### Going easy on QLever
 
@@ -84,8 +117,11 @@ QLever is a shared public service, so the site keeps its load down:
   count from taginfo's `/stats` (or reuses the count it already has in auto mode). If even the
   rarest term is on more than 1,000,000 objects (`QLEVER_WARN_AT` in `src/lookup.js`), it shows
   a warning with "Ask QLever anyway" (and "Show taginfo's numbers" for a single term) instead
-  of running the queries. In December 2026, ~500k objects took 15 seconds and ~1.3M hit the
-  90-second limit. If taginfo can't give the counts, the lookup goes ahead.
+  of running the queries. The limit was set in December 2026, before the query changes above:
+  then ~500k objects took 15 seconds and ~1.3M hit the 90-second limit. Since the changes,
+  ~1.3M finishes in about 15 seconds and ~3.5M (`amenity=bench`) still times out, so the limit
+  could go up, especially when an element type is chosen. If taginfo can't give the counts,
+  the lookup goes ahead.
 - **"% of other" is fetched sparingly.** It needs a planet-wide count for every key and tag in
   the results. Key totals are one cheap query, sent when the table appears. Tag totals are
   expensive, so they're fetched only when the Tags view is open, 100 tags at a time (most
@@ -153,13 +189,15 @@ Keep platters to combinations with well under ~50k objects, so they load in a fe
   `"US 10"`. `ref` is split; `cuisine` isn't. The queries count triples (`COUNT(?element)`), so:
   - a split key's row can count more than the matching objects. For
     `highway=motorway + lanes=6`, `ref` shows 9,431 of 8,323 objects (113% "of input").
-  - when an input key is split, every row and the total run high. For
-    `highway=motorway + ref`, the total shows 1,827,179, but 1,345,327 objects match.
+  - a lookup on a split key alone (`ref`) gets a total that runs high. With other terms, the
+    total comes from the smallest input key row, so it's exact. Before the `DISTINCT`
+    subquery, a split input key inflated every row: `highway=motorway + ref` showed a total of
+    1,827,179 and `name` 1,152,353. Now they're 1,345,327 and 1,040,710, the true counts.
   - split keys' tag rows list each part (`ref=I 35W`), not the whole value as taginfo does.
 
-  `COUNT(DISTINCT ?element)` in the keys and tags queries gives exact counts (checked
-  December 2026). It hasn't been adopted because the differences are small for most lookups.
-  The planet-wide key totals for "% of other" count triples too.
+  `COUNT(DISTINCT ?element)` instead of `COUNT(?element)` would make every row exact. It
+  hasn't been adopted because the differences are small for most lookups. The planet-wide key
+  totals for "% of other" count triples too.
 
 ## Deploying
 
