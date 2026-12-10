@@ -33,8 +33,8 @@ one command that uses the live APIs (see [Today's specials](#todays-specials)).
 2. **taginfo first** (`src/taginfo.js`), for a single key or tag. It's fast and includes
    "% of other", but it only stores combinations for common keys and tags. For a key it lists
    other keys only, not their values.
-3. **QLever fallback** (`src/qlever.js`), when taginfo has no combinations or there are several
-   terms. The site runs two SPARQL queries (keys, key=value tags) against QLever's
+3. **QLever fallback** (`src/qlever.js`), when taginfo has no combinations, there are several
+   terms, or the lookup is limited to a region (see [Regions](#regions)). The site runs two SPARQL queries (keys, key=value tags) against QLever's
    `osm-planet` endpoint. The object count comes from the keys result: every match has every
    input key, so an input key's row counts the matches (but see the split values under
    [Known limits](#known-limits)). "SPARQL used" also shows a standalone count query so people
@@ -109,6 +109,53 @@ Two choices keep big inputs inside the time limit. Both were measured on qlever.
 | `postal_code` (~1.3M) | all | timed out (90s) | 14.9s |
 | `place` (~7.7M) | nodes | keys 46s | 23.6s |
 
+### Regions
+
+The "In" field limits a lookup to the objects inside an OSM area: a boundary relation, a
+multipolygon, or a closed way such as a campus. It's kept in the URL as
+`region=r2202162&region_name=France` (`w…` for a way). The name is only for display; a URL
+without it shows "relation 2202162".
+
+- **Finding the area.** Typing a place name only offers a "Search places" row. Pressing Enter,
+  clicking that row, or pressing "Look up" with an unpicked name asks
+  [Nominatim](https://nominatim.org/release-docs/latest/api/Search/) (`src/nominatim.js`,
+  adapted from XofY). Only relations and ways that aren't streets, railways or rivers are
+  offered. An OSM id (`r2202162`), `relation/2202162` or an openstreetmap.org URL works
+  without a search.
+- **Going easy on Nominatim.** Its usage policy forbids autocomplete, so there's no search per
+  keystroke. Requests are at least a second apart, and answers are cached in `localStorage` for
+  a week (the 25 most recent).
+- **Always QLever.** taginfo only counts the whole planet, so a region skips it. In auto mode the
+  lookup goes straight to QLever; with "taginfo only" it's refused. The 1M-object warning is
+  skipped too: taginfo's planet-wide counts say little about one region.
+- **No "% of other".** Its totals are planet-wide, so the column is hidden, as with an element
+  type filter.
+
+The region adds three lines to the element subquery. For `mimics=chimney` in Portugal:
+
+```sparql
+{ SELECT DISTINCT ?element WHERE {
+  ?element <https://www.openstreetmap.org/wiki/Key:mimics> "chimney" .
+  ?element <http://www.opengis.net/ont/geosparql#hasGeometry>/<http://www.opengis.net/ont/geosparql#asWKT> ?elementGeometry .
+  <https://www.openstreetmap.org/relation/295480> <http://www.opengis.net/ont/geosparql#hasGeometry>/<http://www.opengis.net/ont/geosparql#asWKT> ?regionGeometry .
+  FILTER(<http://www.opengis.net/def/function/geosparql/sfIntersects>(?regionGeometry, ?elementGeometry))
+} }
+```
+
+`sfIntersects` counts a way or relation that crosses the border, as a regional extract would.
+The osm-planet dataset has no precomputed "contains" triples, so QLever tests the geometries at
+query time. A region usually makes a lookup faster, because QLever only needs the keys of the
+matches inside it. Measured on qlever.dev in December 2026, keys query:
+
+| Input | Region | Objects | Time |
+|---|---|---|---|
+| `mimics=chimney` (nodes) | Portugal | 377 | 1s |
+| `amenity=bench` | Brussels | 7,770 | 1.1s (planet-wide: times out) |
+| `highway=street_lamp` | Springfield, Illinois | 21,295 | 1.3s |
+| `amenity` | Bronx Zoo (a closed way) | 1,112 | 1.4s |
+| `highway=street_lamp` | France | 797,465 | 16s cold, 3s when cached |
+| `amenity=bench` | Germany | 859,021 | 43s |
+
 ### Going easy on QLever
 
 QLever is a shared public service, so the site keeps its load down:
@@ -136,6 +183,26 @@ QLever is a shared public service, so the site keeps its load down:
 - QLever's websocket cancel (`Query-Id` header plus `/watch/<id>`) doesn't take effect through
   qlever.dev at the moment, so it isn't used.
 
+## Search box suggestions
+
+The key-or-tag box suggests as you type, for the term under the caret:
+
+- **Features**: plain words ("street lamp", "bench") are matched against the iD editor's
+  presets by name and search terms, ranked by how much their tags are used. Picking one puts
+  its tags in place of the words; a preset with several tags adds them all, joined with `+`.
+  The count shown is the preset's rarest tag (marked `≤` when it has several tags).
+- **Keys** and **values** come from taginfo: text before an `=` is matched against keys, text
+  after it against that key's values.
+
+A single word like `bench` gets both lists, features first. Text with a space only gets
+features; text with `_`, `:` or `=` (it looks like a key or tag) only gets taginfo.
+
+The presets live in `data/presets.json`, adapted from XofY's preset list. Unlike XofY's, it
+keeps point-only presets, because this site counts nodes too. It's fetched the first time the
+search box gets focus (about 240 kB, 58 kB compressed). To update it, bump `SCHEMA_VERSION` in
+`scripts/build-presets.mjs` and run `npm run build-presets`. That downloads the schema from
+jsDelivr and asks taginfo for every tag's count, 50 tags a second, which takes about a minute.
+
 ## Today's specials
 
 The example links under the search box change every day. They're picked from a hand-curated
@@ -161,19 +228,25 @@ Keep platters to combinations with well under ~50k objects, so they load in a fe
 | File | Purpose |
 |---|---|
 | `index.html`, `style.css` | Page and styles |
-| `src/app.js` | DOM wiring, URL state (`?q=…&type=…&source=…`) and rendering |
+| `src/app.js` | DOM wiring, URL state (`?q=…&region=…&type=…&source=…`) and rendering |
 | `src/lookup.js` | Source selection: taginfo, falling back to QLever |
 | `src/taginfo.js` | taginfo API v4 client and normalisation |
 | `src/qlever.js` | SPARQL builder, QLever client, "% of other" totals, time limits |
 | `src/parse.js` | Parses user input (terms joined by `+`/`&`, taginfo or wiki URLs) |
-| `src/suggest.js` | Autocomplete logic: active term, taginfo request, inserting the pick |
+| `src/region.js` | Regions: URL form, typed OSM ids, labels |
+| `src/region-picker.js` | The "In" field: place search list and picking a region |
+| `src/nominatim.js` | Nominatim place search, rate limit and cache |
+| `src/suggest.js` | Autocomplete logic: active term, which sources to ask, inserting the pick |
 | `src/autocomplete.js` | Accessible combobox UI for the search box |
+| `src/presets.js` | Matches typed words against the iD presets ("street lamp" → `highway=street_lamp`) |
+| `data/presets.json` | The iD presets, slimmed, with taginfo counts. Built by `npm run build-presets` |
 | `src/table.js` | Filtering, sorting and number formatting |
 | `src/cache.js` | Least-recently-used cache for results |
 | `src/http.js` | `fetch` wrapper with timeouts and errors |
 | `src/specials.js` | The daily specials: the pool and the date-based pick |
 | `src/dishes.js` | The conveyor belt dishes and their tags |
 | `scripts/check-specials.mjs` | Checks every special and dish against live data |
+| `scripts/build-presets.mjs` | Rebuilds `data/presets.json` from id-tagging-schema and taginfo |
 | `icons/` | [Pinhead](https://pinhead.ink) icons (CC0), pinned to v16.26.0, plus `gear.svg`. See `icons/README.md` |
 | `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png` | Site icons (the Pinhead plate on a green tile) |
 | `screenshot.png` | Screenshot for the README |
@@ -182,6 +255,8 @@ Keep platters to combinations with well under ~50k objects, so they load in a fe
 
 - taginfo returns at most 999 rows per request. The site fetches one page.
 - QLever's key=value list is capped at 1,000 rows. Its key list is complete.
+- A big region and a common tag can still hit QLever's 90-second limit (`amenity=bench` in
+  Germany took 43s). There's no warning beforehand, because there's no cheap regional count.
 - Keys with spaces or other characters that aren't allowed in an IRI are percent-encoded when
   building the SPARQL query. This hasn't been checked against how osm2rdf encodes such keys.
 - **QLever counts can run high for multi-valued keys.** osm2rdf stores some keys with

@@ -79,6 +79,7 @@ code, pre, input#q, input#filter { font-family: ui-monospace, SFMono-Regular, Co
 }
 .search label { display: flex; flex-direction: column; gap: 4px; }
 .search .search-main { flex: 1 1 260px; }
+.search .search-region { flex: 0 1 220px; min-width: 160px; }
 .label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 
 input, select, button {
@@ -433,6 +434,26 @@ td.empty { text-align: center; padding: 24px; color: var(--muted); }
 .s-key { color: var(--muted); }
 .s-count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.9em; }
 .s-desc { grid-column: 1 / -1; color: var(--muted); font-size: 0.85em; }
+/* Feature (iD preset) rows: the name in the page font, its tags below in code font. */
+.suggestions li.s-group {
+  display: block;
+  padding: 8px 12px 2px;
+  cursor: default;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.suggestions li.s-group:hover { background: none; }
+.s-label.s-name { font-family: inherit; }
+.s-desc.s-tags { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+/* Place search under the region field: wide enough for "Springfield, Sangamon County, …". */
+.suggestions.places { left: auto; right: 0; width: max(100%, min(420px, 90vw)); }
+.suggestions.places .s-count { white-space: nowrap; }
+.suggestions li.s-action .s-text { color: var(--accent); }
+.suggestions li.s-status { cursor: default; color: var(--muted); }
+.suggestions li.s-status:hover { background: none; }
 
 
 /* Value rows for a key the user asked about (its value breakdown). */

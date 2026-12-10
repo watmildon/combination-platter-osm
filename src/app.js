@@ -6,11 +6,13 @@ import { selectRows, formatCount, formatPercent, wikiUrl } from './table.js';
 import { attachAutocomplete } from './autocomplete.js';
 import { specialsFor } from './specials.js';
 import { DISHES } from './dishes.js';
+import { attachRegionPicker } from './region-picker.js';
+import { regionParam, parseRegionParam, regionLabel, regionIri } from './region.js';
 
 const $ = (id) => document.getElementById(id);
 const form = $('search');
 const els = {
-  q: $('q'), type: $('type'), source: $('source'),
+  q: $('q'), region: $('region'), type: $('type'), source: $('source'),
   status: $('status'), results: $('results'), summary: $('summary'),
   filter: $('filter'), rowCount: $('row-count'), table: $('table'),
   tbody: document.querySelector('#table tbody'),
@@ -44,8 +46,13 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-function appHref(q) {
+// region: null for the whole planet.
+function appHref(q, region) {
   const params = new URLSearchParams({ q });
+  if (region) {
+    params.set('region', regionParam(region));
+    if (region.name) params.set('region_name', region.name);
+  }
   if (els.type.value !== 'all') params.set('type', els.type.value);
   // taginfo can't do multi-term queries, so links that add a term drop that choice.
   const multi = q.includes(' + ');
@@ -58,12 +65,13 @@ function appHref(q) {
 function readUrl() {
   const p = new URLSearchParams(location.search);
   els.q.value = p.get('q') ?? '';
+  regionPicker.set(parseRegionParam(p.get('region'), p.get('region_name')));
   els.type.value = ['nodes', 'ways', 'relations'].includes(p.get('type')) ? p.get('type') : 'all';
   els.source.value = ['taginfo', 'qlever'].includes(p.get('source')) ? p.get('source') : 'auto';
 }
 
 function writeUrl() {
-  const href = appHref(els.q.value.trim());
+  const href = appHref(els.q.value.trim(), regionPicker.value() ?? null);
   if (href !== location.search) history.pushState(null, '', href);
 }
 
@@ -122,14 +130,18 @@ async function run({ asTyped = false, allowLarge = false } = {}) {
     throw err;
   }
 
+  // A place name nobody has picked from the list yet: search for it first.
+  const region = regionPicker.value();
+  if (region === undefined) return regionPicker.search();
+
   updateSettingsBadge();
   const controller = new AbortController();
   inFlight = controller;
   els.results.hidden = true;
-  const label = formatInput(terms);
+  const label = region ? `${formatInput(terms)} in ${regionLabel(region)}` : formatInput(terms);
   document.title = `${label} — Combination Platter`;
 
-  const cacheKey = JSON.stringify([formatInput(terms), els.type.value, els.source.value]);
+  const cacheKey = JSON.stringify([formatInput(terms), regionParam(region), els.type.value, els.source.value]);
   const cached = results.get(cacheKey);
   if (cached) return show(cached);
 
@@ -140,12 +152,15 @@ async function run({ asTyped = false, allowLarge = false } = {}) {
     const result = await lookup(terms, {
       source: els.source.value,
       filter: els.type.value,
+      region,
       signal: controller.signal,
       warnAbove: allowLarge ? null : QLEVER_WARN_AT,
       onProgress: (src) => setStatus(
         src === 'taginfo'
           ? `Asking taginfo about ${label}…`
-          : `Asking QLever about ${label}… QLever counts the whole planet, so this can take a while.`,
+          : `Asking QLever about ${label}… ${region
+            ? 'QLever checks where every match is, so this can take a while.'
+            : 'QLever counts the whole planet, so this can take a while.'}`,
         { busy: true, icon: src === 'taginfo' ? 'i-tray' : 'i-pot' },
       ),
     });
@@ -331,9 +346,12 @@ function renderSummary() {
   const typeWord = r.filter === 'all' ? 'objects' : r.filter;
   const inputCode = h('code', {}, single && single.value === null ? `${formatTerm(single)}=*` : formatInput(r.terms));
 
+  const where = r.region
+    ? [' in ', h('a', { href: regionIri(r.region), target: '_blank', rel: 'noopener', title: `${r.region.type} ${r.region.id} on openstreetmap.org` }, regionLabel(r.region))]
+    : '';
   const headline = h('p', { class: 'headline' },
     r.total === null ? 'Objects' : [h('strong', {}, formatCount(r.total)), ` ${typeWord}`],
-    single ? ' have ' : ' have all of ', inputCode, '.');
+    where, single ? ' have ' : ' have all of ', inputCode, '.');
 
   const actions = [];
   if (r.source === 'taginfo') {
@@ -403,10 +421,10 @@ function rowEl(r) {
   // While QLever counts planet-wide totals, the cell shows the pot on the stove.
   const other = otherCell(r);
   return h('tr', { class: `${r.value === null ? 'key-row' : 'tag-row'}${r.inputKey ? ' input-key' : ''}` },
-    h('td', { class: 'key' }, h('a', { href: appHref(formatTerm({ key: r.key, value: null })), title: `Look up ${r.key}` }, breakable(r.key))),
+    h('td', { class: 'key' }, h('a', { href: appHref(formatTerm({ key: r.key, value: null }), current.region), title: `Look up ${r.key}` }, breakable(r.key))),
     h('td', { class: 'value' }, r.value === null
       ? h('span', { class: 'muted' }, '(any)')
-      : h('a', { href: appHref(tag), title: `Look up ${tag}` }, r.value)),
+      : h('a', { href: appHref(tag, current.region), title: `Look up ${tag}` }, r.value)),
     h('td', { class: 'num' }, formatCount(r.count)),
     h('td', { class: 'num pct' }, h('div', { class: 'pct-cell' },
       h('span', { class: 'track', 'aria-hidden': 'true' },
@@ -414,7 +432,7 @@ function rowEl(r) {
       h('span', { class: 'pct-text' }, formatPercent(r.ofInput)))),
     h('td', { class: 'num other' }, other),
     h('td', { class: 'links' },
-      h('a', { href: appHref(withRow(r)), title: `Narrow down: objects that also have ${tag}` }, '+ add'),
+      h('a', { href: appHref(withRow(r), current.region), title: `Narrow down: objects that also have ${tag}` }, '+ add'),
       ' ',
       h('a', { class: 'wiki', href: wikiUrl(term), target: '_blank', rel: 'noopener', title: `OSM wiki: ${tag}` }, 'wiki')),
   );
@@ -438,6 +456,15 @@ function renderSparql() {
 // ---------- events ----------
 
 attachAutocomplete(els.q, { getFilter: () => els.type.value });
+const regionPicker = attachRegionPicker(els.region, {
+  // Like the settings, a picked region applies straight away.
+  onPick: () => {
+    if (!els.q.value.trim()) return els.q.focus();
+    writeUrl();
+    run();
+  },
+  onSubmit: () => form.requestSubmit(),
+});
 
 // The conveyor belt. The second set is only there to make the loop seamless,
 // so it's hidden from screen readers and skipped by Tab.
@@ -461,6 +488,7 @@ setShow(view.show);
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (regionPicker.value() === undefined) return regionPicker.search();
   writeUrl();
   run();
 });

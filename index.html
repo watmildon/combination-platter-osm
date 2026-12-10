@@ -40,6 +40,13 @@
           <input id="q" name="q" type="search" placeholder="mimics=chimney" spellcheck="false" autocapitalize="off" autocomplete="off" required>
         </span>
       </label>
+      <label class="search-region">
+        <span class="label">In</span>
+        <span class="combo">
+          <input id="region" name="region" type="search" placeholder="The whole planet" spellcheck="false" autocomplete="off"
+            title="Type a place name and press Enter, or an OSM id like r2202162">
+        </span>
+      </label>
       <button type="submit">Look up</button>
 
       <div class="settings">
@@ -116,6 +123,8 @@
   <footer class="site-footer">
     Data from <a href="https://taginfo.openstreetmap.org/">taginfo</a> and
     <a href="https://qlever.dev/osm-planet">QLever</a>.
+    Place search by <a href="https://nominatim.openstreetmap.org/">Nominatim</a>.
+    Feature names from <a href="https://github.com/openstreetmap/id-tagging-schema">iD's tagging schema</a> (ISC).
     Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
     Icons from <a href="https://pinhead.ink">Pinhead</a> (public domain).
   </footer>

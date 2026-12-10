@@ -8,7 +8,8 @@ mappers use on the same objects.
 ## Where the data comes from
 
 Answers come from [taginfo](https://taginfo.openstreetmap.org/) when it has them, and from
-[QLever](https://qlever.dev/osm-planet) when it doesn't. Map data © [OpenStreetMap
+[QLever](https://qlever.dev/osm-planet) when it doesn't. Region lookups from [Nominatim](https://nominatim.openstreetmap.org/) Feature suggestions from the iD editor's
+[tagging schema](https://github.com/openstreetmap/id-tagging-schema). Map data © [OpenStreetMap
 contributors](https://www.openstreetmap.org/copyright). Icons from
 [Pinhead](https://pinhead.ink) (public domain).
 

@@ -22,20 +22,28 @@ export class LargeLookupError extends Error {
 // input: one { key, value } term or a list of them (objects having all of them).
 // warnAbove: if set, check the size with taginfo before asking QLever, and throw
 //   LargeLookupError if even the rarest term is on more objects than this.
+// region: { type, id, name } (see region.js) to count only objects inside it.
+//   taginfo only covers the whole planet, so a region always means QLever, and
+//   warnAbove is skipped: taginfo's planet-wide counts say little about a region.
 // Resolves to a result object; result.fallbackReason explains why QLever was used in auto mode.
-export async function lookup(input, { source = 'auto', filter = 'all', fetchFn, signal, onProgress = () => {}, warnAbove = null } = {}) {
+export async function lookup(input, { source = 'auto', filter = 'all', region = null, fetchFn, signal, onProgress = () => {}, warnAbove = null } = {}) {
   const terms = asTerms(input);
   const opts = { filter, fetchFn, signal };
-  const base = { input: terms.length === 1 ? terms[0] : terms, terms, filter };
+  const base = { input: terms.length === 1 ? terms[0] : terms, terms, filter, region };
   let fallbackReason = null;
   let knownCount; // the single term's count, when taginfo already said
 
+  if (region && source === 'taginfo') {
+    throw new InputError('taginfo only counts the whole planet. Switch the source to Auto or QLever to look up a region.');
+  }
   if (terms.length > 1 && source === 'taginfo') {
     throw new InputError('taginfo can only look up one key or tag at a time. Switch the source to Auto or QLever.');
   }
 
   if (source !== 'qlever') {
-    if (terms.length > 1) {
+    if (region) {
+      fallbackReason = 'taginfo only counts the whole planet, so these numbers come from QLever.';
+    } else if (terms.length > 1) {
       fallbackReason = 'taginfo can only look up one key or tag at a time, so these numbers come from QLever.';
     } else {
       onProgress('taginfo');
@@ -51,13 +59,13 @@ export async function lookup(input, { source = 'auto', filter = 'all', fetchFn, 
     }
   }
 
-  if (warnAbove !== null) {
+  if (warnAbove !== null && !region) {
     const rarest = await rarestTerm(terms, knownCount, opts);
     if (rarest && rarest.count > warnAbove) throw new LargeLookupError(rarest.term, rarest.count);
   }
 
   onProgress('qlever');
-  const result = await fetchQlever(terms, opts);
+  const result = await fetchQlever(terms, { ...opts, region });
   return { ...result, ...base, fallbackReason };
 }
 

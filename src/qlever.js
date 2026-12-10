@@ -1,5 +1,6 @@
 import { fetchJson, SourceError } from './http.js';
 import { asTerms } from './parse.js';
+import { regionIri } from './region.js';
 
 export const QLEVER_API = 'https://qlever.dev/api/osm-planet';
 export const QLEVER_UI = 'https://qlever.dev/osm-planet/';
@@ -32,11 +33,24 @@ export function sparqlString(value) {
   return `"${escaped}"`;
 }
 
-// Graph patterns that select the elements carrying every one of the user's terms.
-function inputPattern(terms, filter) {
+const WKT = '<http://www.opengis.net/ont/geosparql#hasGeometry>/<http://www.opengis.net/ont/geosparql#asWKT>';
+const SF_INTERSECTS = '<http://www.opengis.net/def/function/geosparql/sfIntersects>';
+
+// Graph patterns that select the elements carrying every one of the user's
+// terms, optionally of one element type and inside a region. The region test
+// is sfIntersects, so a way or relation crossing the border counts, as it
+// would in a regional extract.
+function inputPattern(terms, filter, region) {
   const lines = terms.map(({ key, value }, i) =>
     `  ?element ${keyIri(key)} ${value === null ? `?inputValue${i || ''}` : sparqlString(value)} .`);
   if (TYPE_IRI[filter]) lines.push(`  ?element a <${TYPE_IRI[filter]}> .`);
+  if (region) {
+    lines.push(
+      `  ?element ${WKT} ?elementGeometry .`,
+      `  <${regionIri(region)}> ${WKT} ?regionGeometry .`,
+      `  FILTER(${SF_INTERSECTS}(?regionGeometry, ?elementGeometry))`,
+    );
+  }
   return lines.join('\n');
 }
 
@@ -69,8 +83,9 @@ ${indent(where, 6)}
 ORDER BY DESC(?count)`;
 }
 
-export function buildQueries(input, filter = 'all') {
-  const where = inputPattern(asTerms(input), filter);
+// region: { type, id } (see region.js) or null for the whole planet.
+export function buildQueries(input, filter = 'all', region = null) {
+  const where = inputPattern(asTerms(input), filter, region);
   return {
     // Not run by the site (the total comes from the keys result, see
     // totalFromKeys). Kept for the "SPARQL used" panel and check-specials.
@@ -238,9 +253,9 @@ async function runQuery(query, { fetchFn, signal, timeoutS = QLEVER_TIMEOUT_S.re
   }
 }
 
-export async function fetchQlever(input, { filter = 'all', fetchFn, signal } = {}) {
+export async function fetchQlever(input, { filter = 'all', region = null, fetchFn, signal } = {}) {
   const terms = asTerms(input);
-  const queries = buildQueries(terms, filter);
+  const queries = buildQueries(terms, filter, region);
   const opts = { fetchFn, signal };
   const [keysJson, tagsJson] = await Promise.all([
     runQuery(queries.keys, opts),
@@ -254,7 +269,8 @@ export async function fetchQlever(input, { filter = 'all', fetchFn, signal } = {
     tagRowsTruncated: bindingRows(tagsJson).length >= TAG_ROW_LIMIT,
     keysOnly: false,
     dataUntil: null,
-    otherAvailable: filter === 'all',
+    // The "% of other" totals are planet-wide, so they don't fit a region.
+    otherAvailable: filter === 'all' && !region,
     queries,
     links: { qlever: qleverUiUrl(queries.tags) },
   };
